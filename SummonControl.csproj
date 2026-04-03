@@ -1,0 +1,95 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>SummonControl</AssemblyName>
+    <RootNamespace>SummonControl</RootNamespace>
+    <OutputType>Library</OutputType>
+    <LangVersion>latest</LangVersion>
+    <OutputPath>..\..\build\plugins\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <EnableTerrariaModderDeploy Condition="'$(EnableTerrariaModderDeploy)' == ''">true</EnableTerrariaModderDeploy>
+    <TerrariaInstallDir Condition="'$(TerrariaInstallDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Terraria</TerrariaInstallDir>
+    <TerrariaModderDeployRoot Condition="'$(TerrariaModderDeployRoot)' == ''">$(TerrariaInstallDir)\TerrariaModder</TerrariaModderDeployRoot>
+
+    <!-- zip output option: set /p:CreateZipPackage=true to create a zip after build -->
+    <CreateZipPackage Condition="'$(CreateZipPackage)' == ''">false</CreateZipPackage>
+
+    <!-- Read manifest.json (if present) and extract version to tag the zip filename -->
+    <_ManifestExists Condition="Exists('$(MSBuildProjectDirectory)\manifest.json')">true</_ManifestExists>
+    <_ManifestText Condition="'$(_ManifestExists)' == 'true'">
+      $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\manifest.json'))</_ManifestText>
+    <_ManifestModId Condition="'$(_ManifestExists)' == 'true'">$([System.Text.RegularExpressions.Regex]::Match($(_ManifestText),
+      '"id"\s*:\s*"([^\"]+)"').Groups[1].Value)</_ManifestModId>
+    <TerrariaModId Condition="'$(TerrariaModId)' == '' and '$(_ManifestModId)' != ''">$(_ManifestModId)</TerrariaModId>
+    <TerrariaModId Condition="'$(TerrariaModId)' == ''">$(AssemblyName)</TerrariaModId>
+    <ModVersion Condition="'$(_ManifestExists)' == 'true'">$([System.Text.RegularExpressions.Regex]::Match($(_ManifestText),
+      '"version"\s*:\s*"([^\"]+)"').Groups[1].Value)</ModVersion>
+    <ModVersion Condition="'$(_ManifestExists)' != 'true'">unknown</ModVersion>
+
+    <ZipPackageOutputPath Condition="'$(ZipPackageOutputPath)' == ''">$(MSBuildProjectDirectory)\artifacts\$(AssemblyName)-$(ModVersion).zip</ZipPackageOutputPath>
+    <_ZipStagingDir>$(BaseIntermediateOutputPath)zip\</_ZipStagingDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\terraria-modder\src\Core\TerrariaModder.Core.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Terraria">
+      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Terraria\Terraria.exe</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>..\harmony\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553">
+      <HintPath>C:\Windows\Microsoft.NET\assembly\GAC_32\Microsoft.Xna.Framework\v4.0_4.0.0.0__842cf8be1de50553\Microsoft.Xna.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Xna.Framework.Game, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553">
+      <HintPath>C:\Windows\Microsoft.NET\assembly\GAC_32\Microsoft.Xna.Framework.Game\v4.0_4.0.0.0__842cf8be1de50553\Microsoft.Xna.Framework.Game.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="DeployModToTerrariaModsFolder"
+    AfterTargets="Build"
+    Condition="'$(EnableTerrariaModderDeploy)' == 'true'
+                    and Exists('$(TargetDir)$(AssemblyName).dll')
+                    and Exists('$(MSBuildProjectDirectory)\manifest.json')
+                    and Exists('$(TerrariaModderDeployRoot)')">
+    <PropertyGroup>
+      <_ModDeployDir>$(TerrariaModderDeployRoot)\mods\$(TerrariaModId)</_ModDeployDir>
+    </PropertyGroup>
+
+    <Message Text="Deploying mod to $(_ModDeployDir)" Importance="High" />
+    <Message Text="Deploy source DLL: $(TargetDir)$(AssemblyName).dll" Importance="High" />
+    <Message Text="Deploy source manifest: $(MSBuildProjectDirectory)\manifest.json" Importance="High" />
+    <MakeDir Directories="$(_ModDeployDir)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).dll"
+      DestinationFiles="$(_ModDeployDir)\$(AssemblyName).dll"
+      SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\manifest.json"
+      DestinationFiles="$(_ModDeployDir)\manifest.json"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PackageMod"
+    AfterTargets="Build"
+    Condition="'$(CreateZipPackage)' == 'true' and Exists('$(TargetDir)$(AssemblyName).dll') and Exists('$(MSBuildProjectDirectory)\manifest.json')">
+    <Message Text="Packing mod and manifest into $(ZipPackageOutputPath)" Importance="High" />
+    <Message Text="Zip staging directory: $(_ZipStagingDir)" Importance="High" />
+    <Message Text="Zip source DLL: $(TargetDir)$(AssemblyName).dll" Importance="High" />
+    <Message Text="Zip source manifest: $(MSBuildProjectDirectory)\manifest.json" Importance="High" />
+    <MakeDir Directories="$(MSBuildProjectDirectory)\artifacts" />
+    <RemoveDir Directories="$(_ZipStagingDir)" Condition="Exists('$(_ZipStagingDir)')" />
+    <MakeDir Directories="$(_ZipStagingDir)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).dll" DestinationFolder="$(_ZipStagingDir)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\manifest.json" DestinationFolder="$(_ZipStagingDir)" />
+    <ZipDirectory SourceDirectory="$(_ZipStagingDir)" DestinationFile="$(ZipPackageOutputPath)" Overwrite="true" />
+  </Target>
+</Project>
