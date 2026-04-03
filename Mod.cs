@@ -14,7 +14,7 @@ namespace SummonControl
     {
         public string Id => "summon-control";
         public string Name => "Summon Control";
-        public string Version => "1.0.0";
+        public string Version => "0.1.0";
 
         private static ILogger _log;
         private static ModContext _context;
@@ -24,6 +24,7 @@ namespace SummonControl
 
         private static bool _enabled = true;
         private static bool _showMessages = true;
+        private const bool ForcePreferOldestReplacement = false;
 
         public void Initialize(ModContext context)
         {
@@ -103,7 +104,7 @@ namespace SummonControl
             _showMessages = _config?.ShowMessages ?? true;
 
             SummonPatches.Enabled = _enabled;
-            SummonPatches.PreferOldestReplacement = _config?.PreferOldestReplacement ?? true;
+            SummonPatches.PreferOldestReplacement = ForcePreferOldestReplacement;
             SummonPatches.DebugLogging = _config?.DebugLogging ?? false;
 
             if (_config?.DebugLogging == true)

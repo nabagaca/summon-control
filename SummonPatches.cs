@@ -16,7 +16,7 @@ namespace SummonControl
         private static MethodInfo _applyPetBuffsMethod;
 
         internal static bool Enabled = true;
-        internal static bool PreferOldestReplacement = true;
+        internal static bool PreferOldestReplacement = false;
         internal static bool DebugLogging = false;
 
         internal static bool Initialize(ILogger log)

@@ -12,7 +12,7 @@
 
   <PropertyGroup>
     <ManifestPath>$(MSBuildProjectDirectory)\manifest.json</ManifestPath>
-    <BuiltDllPath>$(TargetDir)$(AssemblyName).dll</BuiltDllPath>
+    <BuiltDllPath>$(MSBuildProjectDirectory)\$(OutputPath)$(AssemblyName).dll</BuiltDllPath>
     <ZipStagingDir>$(BaseIntermediateOutputPath)zip\</ZipStagingDir>
   </PropertyGroup>
 
@@ -38,9 +38,6 @@
 
     <ModDeployDir>$(TerrariaModderDeployRoot)\mods\$(TerrariaModId)</ModDeployDir>
     <ZipPackageOutputPath Condition="'$(ZipPackageOutputPath)' == ''">$(MSBuildProjectDirectory)\artifacts\$(AssemblyName)-$(ModVersion).zip</ZipPackageOutputPath>
-
-    <_CanDeploy Condition="'$(EnableTerrariaModderDeploy)' == 'true' and Exists('$(BuiltDllPath)') and Exists('$(ManifestPath)') and Exists('$(TerrariaModderDeployRoot)')">true</_CanDeploy>
-    <_CanPackage Condition="'$(CreateZipPackage)' == 'true' and Exists('$(BuiltDllPath)') and Exists('$(ManifestPath)')">true</_CanPackage>
   </PropertyGroup>
 
   <ItemGroup>
@@ -70,7 +67,7 @@
 
   <Target Name="DeployModToTerrariaModsFolder"
     AfterTargets="Build"
-    Condition="'$(_CanDeploy)' == 'true'">
+    Condition="'$(EnableTerrariaModderDeploy)' == 'true' and Exists('$(BuiltDllPath)') and Exists('$(ManifestPath)') and Exists('$(TerrariaModderDeployRoot)')">
     <Message Text="Deploying mod to $(ModDeployDir)" Importance="High" />
     <Message Text="Deploy source DLL: $(BuiltDllPath)" Importance="High" />
     <Message Text="Deploy source manifest: $(ManifestPath)" Importance="High" />
@@ -85,7 +82,7 @@
 
   <Target Name="PackageMod"
     AfterTargets="Build"
-    Condition="'$(_CanPackage)' == 'true'">
+    Condition="'$(CreateZipPackage)' == 'true' and Exists('$(BuiltDllPath)') and Exists('$(ManifestPath)')">
     <Message Text="Packing mod and manifest into $(ZipPackageOutputPath)" Importance="High" />
     <Message Text="Zip staging directory: $(ZipStagingDir)" Importance="High" />
     <Message Text="Zip source DLL: $(BuiltDllPath)" Importance="High" />

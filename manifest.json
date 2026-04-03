@@ -1,8 +1,8 @@
 {
   "id": "summon-control",
   "name": "Summon Control",
-  "version": "1.0.0",
-  "framework_version": ">=0.2.0",
+  "version": "0.1.0",
+  "framework_version": ">=0.4.0",
   "author": "GitHub Copilot",
   "description": "Hotkeys to unsummon and restore minions, plus oldest-first summon replacement.",
   "entry_dll": "SummonControl.dll",
