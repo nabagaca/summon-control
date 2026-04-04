@@ -28,6 +28,8 @@ namespace SummonControl
         private static bool _showMessages = true;
         private static int _resummonDelayMs = 0;
         private static List<Item> _delayedResummonItems = null;
+        private static long _delayedOriginalMaxOrder = long.MaxValue;
+        private static bool _delayedAwaitingSummon = false;
         private static int _delayedResummonIndex = 0;
         private static int _delayedResummonTicksRemaining = 0;
         private const bool ForcePreferOldestReplacement = false;
@@ -69,6 +71,8 @@ namespace SummonControl
         {
             SummonTracker.Reset();
             _delayedResummonItems = null;
+            _delayedOriginalMaxOrder = long.MaxValue;
+            _delayedAwaitingSummon = false;
             _delayedResummonIndex = 0;
             _delayedResummonTicksRemaining = 0;
         }
@@ -86,6 +90,8 @@ namespace SummonControl
             _harmony?.UnpatchAll("com.terrariamodder.summoncontrol");
             SummonTracker.Reset();
             _delayedResummonItems = null;
+            _delayedOriginalMaxOrder = long.MaxValue;
+            _delayedAwaitingSummon = false;
             _delayedResummonIndex = 0;
             _delayedResummonTicksRemaining = 0;
             _patchTimer = null;
@@ -149,32 +155,70 @@ namespace SummonControl
                 _delayedResummonTicksRemaining--;
                 if (_delayedResummonTicksRemaining <= 0)
                 {
-                    // Unsummon the oldest minion before casting the next one
-                    SummonTracker.UnsummonOldest(player);
+                    int step = _delayedResummonIndex + 1;
+                    int totalSteps = _delayedResummonItems.Count;
+                    int trackedBefore = SummonTracker.CountTrackedMinions(player);
+                    float slotsBefore = player.slotsMinions;
 
-                    // Time to cast the next summon
-                    Item item = _delayedResummonItems[_delayedResummonIndex];
-                    if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
+                    if (!_delayedAwaitingSummon)
                     {
-                        _log.Info($"SummonControl: delayed resummon successful for item {item.type}");
+                        // Phase 1: unsummon oldest original minion.
+                        if (!SummonTracker.UnsummonOldestUpToOrder(
+                            player,
+                            _delayedOriginalMaxOrder,
+                            out ActiveSummonInfo removedInfo,
+                            out bool killedProjectile,
+                            out int eligibleCount))
+                        {
+                            _log.Warn($"SummonControl: delayed step {step}/{totalSteps} unsummon stopped - no eligible original minion (trackedBefore={trackedBefore}, slotsBefore={slotsBefore:0.00}, orderCutoff={_delayedOriginalMaxOrder})");
+                            _delayedResummonItems = null;
+                            _delayedOriginalMaxOrder = long.MaxValue;
+                            _delayedAwaitingSummon = false;
+                            _delayedResummonIndex = 0;
+                            ShowMessage("Stopped delayed resummon: no original minion to replace.", 255, 200, 120);
+                            return;
+                        }
+
+                        int trackedAfterUnsummon = SummonTracker.CountTrackedMinions(player);
+                        float slotsAfterUnsummon = player.slotsMinions;
+                        _log.Info($"SummonControl: delayed step {step}/{totalSteps} unsummon - idx={removedInfo.ProjectileIndex}, projType={removedInfo.ProjectileType}, order={removedInfo.Order}, killed={killedProjectile}, eligibleBefore={eligibleCount}, tracked={trackedBefore}->{trackedAfterUnsummon}, slots={slotsBefore:0.00}->{slotsAfterUnsummon:0.00}, orderCutoff={_delayedOriginalMaxOrder}");
+
+                        _delayedAwaitingSummon = true;
                     }
                     else
                     {
-                        _log.Warn($"SummonControl: delayed resummon failed for item {item.type}: {failureReason}");
+                        // Phase 2: summon queued minion after an unsummon has already happened.
+                        Item item = _delayedResummonItems[_delayedResummonIndex];
+
+                        if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
+                        {
+                            int trackedAfter = SummonTracker.CountTrackedMinions(player);
+                            float slotsAfter = player.slotsMinions;
+                            _log.Info($"SummonControl: delayed step {step}/{totalSteps} summon success - castItem={item.type}, tracked={trackedBefore}->{trackedAfter}, slots={slotsBefore:0.00}->{slotsAfter:0.00}, orderCutoff={_delayedOriginalMaxOrder}");
+                        }
+                        else
+                        {
+                            int trackedAfter = SummonTracker.CountTrackedMinions(player);
+                            float slotsAfter = player.slotsMinions;
+                            _log.Warn($"SummonControl: delayed step {step}/{totalSteps} summon failed - castItem={item.type}, reason={failureReason}, tracked={trackedBefore}->{trackedAfter}, slots={slotsBefore:0.00}->{slotsAfter:0.00}, orderCutoff={_delayedOriginalMaxOrder}");
+                        }
+
+                        _delayedAwaitingSummon = false;
+                        _delayedResummonIndex++;
+
+                        if (_delayedResummonIndex >= _delayedResummonItems.Count)
+                        {
+                            // Finished resummoning
+                            _delayedResummonItems = null;
+                            _delayedOriginalMaxOrder = long.MaxValue;
+                            _delayedAwaitingSummon = false;
+                            ShowMessage($"Finished resummoning {_delayedResummonIndex} minions.", 120, 220, 120);
+                            return;
+                        }
                     }
 
-                    _delayedResummonIndex++;
-                    if (_delayedResummonIndex >= _delayedResummonItems.Count)
-                    {
-                        // Finished resummoning
-                        _delayedResummonItems = null;
-                        ShowMessage($"Finished resummoning {_delayedResummonIndex} minions.", 120, 220, 120);
-                    }
-                    else
-                    {
-                        // Reset timer for next summon
-                        _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f));
-                    }
+                    // Reset timer for next phase (unsummon or summon).
+                    _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f));
                 }
             }
         }
@@ -322,14 +366,17 @@ namespace SummonControl
             else
             {
                 // Delayed resummon - will unsummon incrementally in OnPostUpdate
-                StartDelayedResummon(player, itemsToCast);
+                long originalMaxOrder = snapshot.Max(s => s.Order);
+                StartDelayedResummon(player, itemsToCast, originalMaxOrder);
                 ShowMessage($"Resummoning {itemsToCast.Count} minions with {_resummonDelayMs}ms delay...", 120, 220, 120);
             }
         }
 
-        private static void StartDelayedResummon(Player player, List<Item> itemsToCast)
+        private static void StartDelayedResummon(Player player, List<Item> itemsToCast, long originalMaxOrder)
         {
             _delayedResummonItems = new List<Item>(itemsToCast);
+            _delayedOriginalMaxOrder = originalMaxOrder;
+            _delayedAwaitingSummon = false;
             _delayedResummonIndex = 0;
             _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f)); // Convert ms to ticks (60 FPS)
         }
