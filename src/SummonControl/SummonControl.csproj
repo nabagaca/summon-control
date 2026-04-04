@@ -12,7 +12,7 @@
 
   <PropertyGroup>
     <ManifestPath>$(MSBuildProjectDirectory)\manifest.json</ManifestPath>
-    <BuiltDllPath>$(MSBuildProjectDirectory)\$(OutputPath)$(AssemblyName).dll</BuiltDllPath>
+    <BuiltDllPath>$(MSBuildProjectDirectory)\$(OutputPath)\$(AssemblyName).dll</BuiltDllPath>
   </PropertyGroup>
 
   <PropertyGroup>

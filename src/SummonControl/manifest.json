@@ -3,7 +3,7 @@
   "name": "Summon Control",
   "version": "0.1.0",
   "framework_version": ">=0.4.0",
-  "author": "GitHub Copilot",
+  "author": "nabagaca",
   "description": "Hotkeys to unsummon and restore minions, plus oldest-first summon replacement.",
   "entry_dll": "SummonControl.dll",
   "multiplayer": "optional",
