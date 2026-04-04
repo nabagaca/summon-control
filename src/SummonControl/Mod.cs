@@ -16,7 +16,7 @@ namespace SummonControl
     {
         public string Id => "summon-control";
         public string Name => "Summon Control";
-        public string Version => "0.1.0";
+        public string Version => "0.2.0";
 
         private static ILogger _log;
         private static ModContext _context;

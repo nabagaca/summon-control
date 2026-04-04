@@ -145,4 +145,4 @@ The ZIP contains:
 
 ## Version
 
-Current manifest version: `0.1.0`
+Current manifest version: `0.2.0`
