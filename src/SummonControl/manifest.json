@@ -1,9 +1,9 @@
 {
   "id": "summon-control",
   "name": "Summon Control",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "framework_version": ">=0.4.0",
-  "author": "GitHub Copilot",
+  "author": "nabagaca",
   "description": "Hotkeys to unsummon and restore minions, plus oldest-first summon replacement.",
   "entry_dll": "SummonControl.dll",
   "multiplayer": "optional",
@@ -19,6 +19,12 @@
       "label": "Restore Minions",
       "description": "Restore the last stored minion lineup",
       "default": "OemCloseBrackets"
+    },
+    {
+      "id": "resummon-all",
+      "label": "Resummon All Minions",
+      "description": "Cast all summon items from inventory",
+      "default": "OemPipe"
     }
   ]
 }

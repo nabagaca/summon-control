@@ -117,21 +117,16 @@ namespace SummonControl
             }
         }
 
-        internal static int UnsummonAll(Player player)
+        internal static List<SavedSummonInfo> CreateSnapshot(Player player)
         {
             if (player == null)
             {
-                return 0;
+                return new List<SavedSummonInfo>();
             }
 
             int playerIndex = player.whoAmI;
             Dictionary<int, ActiveSummonInfo> tracked = GetOrCreate(playerIndex);
-            if (tracked.Count == 0)
-            {
-                SavedLoadouts[playerIndex] = new List<SavedSummonInfo>();
-                return 0;
-            }
-
+            
             List<SavedSummonInfo> snapshot = tracked.Values
                 .OrderBy(info => info.Order)
                 .Select(info => new SavedSummonInfo
@@ -161,7 +156,25 @@ namespace SummonControl
                 }
             }
 
-            SavedLoadouts[playerIndex] = snapshot;
+            return snapshot;
+        }
+
+        internal static int UnsummonAll(Player player)
+        {
+            if (player == null)
+            {
+                return 0;
+            }
+
+            int playerIndex = player.whoAmI;
+            Dictionary<int, ActiveSummonInfo> tracked = GetOrCreate(playerIndex);
+            if (tracked.Count == 0)
+            {
+                SavedLoadouts[playerIndex] = new List<SavedSummonInfo>();
+                return 0;
+            }
+
+            SavedLoadouts[playerIndex] = CreateSnapshot(player);
 
             int removed = 0;
             foreach (ActiveSummonInfo info in tracked.Values.OrderByDescending(info => info.ProjectileIndex).ToArray())
@@ -211,12 +224,90 @@ namespace SummonControl
             return long.MaxValue;
         }
 
+        internal static int CountTrackedMinions(Player player)
+        {
+            if (player == null)
+            {
+                return 0;
+            }
+
+            int playerIndex = player.whoAmI;
+            int count = 0;
+            for (int i = 0; i < Main.maxProjectiles; i++)
+            {
+                if (IsTrackedMinion(playerIndex, Main.projectile[i]))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        internal static bool UnsummonOldestUpToOrder(
+            Player player,
+            long maxOrderInclusive,
+            out ActiveSummonInfo removedInfo,
+            out bool killedProjectile,
+            out int eligibleCount)
+        {
+            removedInfo = null;
+            killedProjectile = false;
+            eligibleCount = 0;
+
+            if (player == null)
+            {
+                return false;
+            }
+
+            int playerIndex = player.whoAmI;
+            Dictionary<int, ActiveSummonInfo> tracked = GetOrCreate(playerIndex);
+            if (tracked.Count == 0)
+            {
+                return false;
+            }
+
+            List<ActiveSummonInfo> eligible = tracked.Values
+                .Where(info => info.Order <= maxOrderInclusive)
+                .OrderBy(info => info.Order)
+                .ToList();
+
+            eligibleCount = eligible.Count;
+            var oldest = eligible.FirstOrDefault();
+
+            if (oldest == null)
+            {
+                return false;
+            }
+
+            removedInfo = new ActiveSummonInfo
+            {
+                ProjectileIndex = oldest.ProjectileIndex,
+                ProjectileType = oldest.ProjectileType,
+                SourceItemType = oldest.SourceItemType,
+                MinionSlots = oldest.MinionSlots,
+                Order = oldest.Order
+            };
+
+            if (oldest.ProjectileIndex >= 0 && oldest.ProjectileIndex < Main.maxProjectiles)
+            {
+                Projectile projectile = Main.projectile[oldest.ProjectileIndex];
+                if (IsTrackedMinion(playerIndex, projectile))
+                {
+                    projectile.Kill();
+                    killedProjectile = true;
+                }
+            }
+
+            tracked.Remove(oldest.ProjectileIndex);
+            return true;
+        }
         internal static bool HasSavedLoadout(int playerIndex)
         {
             return GetSavedLoadout(playerIndex).Count > 0;
         }
 
-        private static Dictionary<int, ActiveSummonInfo> GetOrCreate(int playerIndex)
+        internal static Dictionary<int, ActiveSummonInfo> GetOrCreate(int playerIndex)
         {
             if (ActiveSummons[playerIndex] == null)
             {
@@ -238,7 +329,7 @@ namespace SummonControl
             };
         }
 
-        private static int ResolveSourceItemType(Player player, int projectileType, bool fallbackToPending)
+        internal static int ResolveSourceItemType(Player player, int projectileType, bool fallbackToPending)
         {
             if (player != null)
             {

@@ -19,5 +19,8 @@ namespace SummonControl
 
         [Client, Label("Debug Logging"), Description("Enable verbose debug logging for summon tracking and restore attempts.")]
         public bool DebugLogging { get; set; } = false;
+
+        [Client, Label("Resummon Delay (ms)"), Description("Delay in milliseconds between resummoning each minion. Set to 0 for instant resummon.")]
+        public int ResummonDelayMs { get; set; } = 0;
     }
 }
