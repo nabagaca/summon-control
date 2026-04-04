@@ -53,6 +53,8 @@ namespace SummonControl
             context.RegisterKeybind("unsummon-all", "Unsummon All Minions", "Store and unsummon all active minions", "OemOpenBrackets", OnUnsummonAllPressed);
             context.RegisterKeybind("restore-minions", "Restore Minions", "Restore the last saved minion lineup", "OemCloseBrackets", OnRestorePressed);
             context.RegisterKeybind("resummon-all", "Resummon All Minions", "Cast all summon items from inventory", "OemPipe", OnResummonAllPressed);
+            context.RegisterKeybind("resummon-oldest", "Resummon Oldest Minion", "Unsummon and immediately recast your oldest tracked minion", "OemQuotes", OnResummonOldestPressed);
+            context.RegisterKeybind("summon-best-max", "Summon Best Item to Max", "Unsummon and fill minion slots with your highest-damage summon item", "OemSemicolon", OnSummonBestMaxPressed);
 
             if (context.IsServer)
             {
@@ -480,6 +482,151 @@ namespace SummonControl
             }
         }
 
+        private static void OnResummonOldestPressed()
+        {
+            if (!_enabled)
+            {
+                return;
+            }
+
+            Player player = GetLocalPlayer();
+            if (player == null)
+            {
+                return;
+            }
+
+            var snapshot = SummonTracker.CreateSnapshot(player);
+            SavedSummonInfo oldest = snapshot.FirstOrDefault();
+            if (oldest == null)
+            {
+                ShowMessage("No active minions to resummon.", 180, 180, 180);
+                return;
+            }
+
+            Item item = FindSummonItem(player, oldest.SourceItemType, oldest.ProjectileType);
+            if (item == null)
+            {
+                ShowMessage("No matching summon item in inventory for oldest minion.", 180, 180, 180);
+                return;
+            }
+
+            // Stop queued multi-resummon runs so this hotkey action is deterministic.
+            _pendingInstantResummonItems = null;
+            _pendingInstantResummonTicksRemaining = 0;
+            _pendingInstantWaitingForClear = false;
+            _pendingInstantClearWaitedTicks = 0;
+            _pendingInstantReplayIndex = 0;
+            _pendingInstantRestoredCount = 0;
+            _delayedResummonItems = null;
+            _delayedOriginalMaxOrder = long.MaxValue;
+            _delayedAwaitingSummon = false;
+            _delayedResummonIndex = 0;
+            _delayedResummonTicksRemaining = 0;
+
+            if (!SummonTracker.UnsummonOldestUpToOrder(
+                player,
+                long.MaxValue,
+                out ActiveSummonInfo removedInfo,
+                out bool killedProjectile,
+                out int _))
+            {
+                ShowMessage("Failed to find oldest minion to resummon.", 255, 120, 120);
+                return;
+            }
+
+            if (!SummonPatches.TryReplaySummon(player, item, out string failureReason))
+            {
+                _log.Warn($"SummonControl: oldest resummon failed for item {item.type}: {failureReason}");
+                ShowMessage($"Failed to resummon oldest minion: {failureReason}.", 255, 120, 120);
+                return;
+            }
+
+            if (_debugLogging)
+            {
+                _log.Debug($"SummonControl: oldest resummon complete - removedProjType={removedInfo.ProjectileType}, removedOrder={removedInfo.Order}, killed={killedProjectile}, castItem={item.type}");
+            }
+
+            ShowMessage("Resummoned oldest minion.", 120, 220, 120);
+        }
+
+        private static void OnSummonBestMaxPressed()
+        {
+            if (!_enabled)
+            {
+                return;
+            }
+
+            Player player = GetLocalPlayer();
+            if (player == null)
+            {
+                return;
+            }
+
+            Item bestItem = FindBestInventoryMinionSummonItem(player);
+            if (bestItem == null)
+            {
+                ShowMessage("No summon minion items in inventory.", 180, 180, 180);
+                return;
+            }
+
+            // Stop queued multi-resummon runs so this hotkey action is deterministic.
+            _pendingInstantResummonItems = null;
+            _pendingInstantResummonTicksRemaining = 0;
+            _pendingInstantWaitingForClear = false;
+            _pendingInstantClearWaitedTicks = 0;
+            _pendingInstantReplayIndex = 0;
+            _pendingInstantRestoredCount = 0;
+            _delayedResummonItems = null;
+            _delayedOriginalMaxOrder = long.MaxValue;
+            _delayedAwaitingSummon = false;
+            _delayedResummonIndex = 0;
+            _delayedResummonTicksRemaining = 0;
+
+            SummonTracker.UnsummonAll(player);
+
+            float requiredSlots = GetRequiredMinionSlots(bestItem);
+            int maxCasts = Math.Max(1, (int)Math.Floor((player.maxMinions / requiredSlots) + 0.0001f));
+            int successfulCasts = 0;
+            int manaFailures = 0;
+            int failedCasts = 0;
+
+            for (int i = 0; i < maxCasts; i++)
+            {
+                if (!SummonPatches.TryReplaySummon(player, bestItem, out string failureReason))
+                {
+                    if (string.Equals(failureReason, "not enough mana", StringComparison.OrdinalIgnoreCase))
+                    {
+                        manaFailures = maxCasts - i;
+                        break;
+                    }
+
+                    failedCasts++;
+                    _log.Warn($"SummonControl: summon-best-max failed for item {bestItem.type}: {failureReason}");
+                    continue;
+                }
+
+                successfulCasts++;
+            }
+
+            if (successfulCasts <= 0)
+            {
+                ShowMessage("Failed to summon with best minion item.", 255, 120, 120);
+                return;
+            }
+
+            string message = $"Summoned {successfulCasts}/{maxCasts} minions using {bestItem.Name}";
+            if (manaFailures > 0)
+            {
+                message += $", mana failures: {manaFailures}";
+            }
+            if (failedCasts > 0)
+            {
+                message += $", other failures: {failedCasts}";
+            }
+
+            ShowMessage(message + ".", 120, 220, 120);
+        }
+
         private static int GetResummonStepTicks()
         {
             if (_resummonDelayMs <= 0)
@@ -609,6 +756,48 @@ namespace SummonControl
             }
 
             return fallback;
+        }
+
+        private static Item FindBestInventoryMinionSummonItem(Player player)
+        {
+            Item best = null;
+            int bestDamage = int.MinValue;
+            float bestRequiredSlots = float.MaxValue;
+
+            for (int i = 0; i < player.inventory.Length; i++)
+            {
+                Item item = player.inventory[i];
+                if (item == null || item.type <= 0 || item.stack <= 0 || !item.summon || item.shoot <= 0)
+                {
+                    continue;
+                }
+
+                if (item.shoot >= ProjectileID.Count || !ProjectileID.Sets.MinionSacrificable[item.shoot])
+                {
+                    continue;
+                }
+
+                float requiredSlots = GetRequiredMinionSlots(item);
+                if (item.damage > bestDamage || (item.damage == bestDamage && requiredSlots < bestRequiredSlots))
+                {
+                    best = item;
+                    bestDamage = item.damage;
+                    bestRequiredSlots = requiredSlots;
+                }
+            }
+
+            return best;
+        }
+
+        private static float GetRequiredMinionSlots(Item item)
+        {
+            if (item == null || item.type <= 0)
+            {
+                return 1f;
+            }
+
+            float requiredSlots = ItemID.Sets.StaffMinionSlotsRequired[item.type];
+            return requiredSlots > 0f ? requiredSlots : 1f;
         }
 
         private static Player GetLocalPlayer()

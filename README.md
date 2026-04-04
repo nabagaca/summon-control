@@ -1,10 +1,12 @@
 # Summon Control
 
-Summon Control is a TerrariaModder plugin that helps you quickly manage minions with three hotkeys:
+Summon Control is a TerrariaModder plugin that helps you quickly manage minions with five hotkeys:
 
 - Unsummon all active minions and save the current lineup.
 - Restore the saved lineup later (recasting from your inventory).
 - Resummon all minions from your inventory (with optional delays).
+- Resummon only your oldest active minion.
+- Summon up to max minion slots using your highest-damage summon item in inventory.
 
 It also contains an oldest-first summon replacement patch scaffold (currently disabled by default in code).
 
@@ -13,6 +15,8 @@ It also contains an oldest-first summon replacement patch scaffold (currently di
 - Save + unsummon all active minions with one key.
 - Restore the last saved minion lineup with one key.
 - Resummon all summon items from your inventory with one key (with optional delays between casts).
+- Resummon only the oldest tracked minion with one key.
+- Fill your minion capacity with the highest-damage summon item in your inventory.
 - Tracks summon order to support deterministic restore behavior.
 - Handles multipart minions like Stardust Dragon more gracefully during save/restore.
 - Optional in-game chat feedback and debug logging.
@@ -27,6 +31,10 @@ Defined in `manifest.json`:
   Label: **Restore Minions**
 - `resummon-all`: `OemPipe` (default `|`)  
   Label: **Resummon All Minions**
+- `resummon-oldest`: `OemQuotes` (default `'`)  
+  Label: **Resummon Oldest Minion**
+- `summon-best-max`: `OemSemicolon` (default `;`)  
+  Label: **Summon Best Item to Max**
 
 ## Configuration
 
