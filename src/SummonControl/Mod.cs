@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
@@ -148,6 +149,9 @@ namespace SummonControl
                 _delayedResummonTicksRemaining--;
                 if (_delayedResummonTicksRemaining <= 0)
                 {
+                    // Unsummon the oldest minion before casting the next one
+                    SummonTracker.UnsummonOldest(player);
+
                     // Time to cast the next summon
                     Item item = _delayedResummonItems[_delayedResummonIndex];
                     if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
@@ -257,29 +261,44 @@ namespace SummonControl
                 return;
             }
 
-            List<Item> summonItems = new List<Item>();
-            for (int i = 0; i < player.inventory.Length; i++)
+            // Capture the current lineup of minions using the helper
+            var snapshot = SummonTracker.CreateSnapshot(player);
+            if (snapshot.Count == 0)
             {
-                Item item = player.inventory[i];
-                if (item != null && item.type > 0 && item.stack > 0 && item.summon)
-                {
-                    summonItems.Add(item);
-                }
-            }
-
-            if (summonItems.Count == 0)
-            {
-                ShowMessage("No summon items in inventory.", 180, 180, 180);
+                ShowMessage("No active minions to resummon.", 180, 180, 180);
                 return;
             }
 
-            _log.Info($"SummonControl: attempting to resummon {summonItems.Count} summon items");
+            List<Item> itemsToCast = new List<Item>();
+            foreach (var summon in snapshot)
+            {
+                int castCount = GetPlannedCastCount(summon);
+                Item item = FindSummonItem(player, summon.SourceItemType, summon.ProjectileType);
+                if (item != null)
+                {
+                    for (int i = 0; i < castCount; i++)
+                    {
+                        itemsToCast.Add(item);
+                    }
+                }
+            }
+
+            if (itemsToCast.Count == 0)
+            {
+                ShowMessage("No matching summon items in inventory.", 180, 180, 180);
+                return;
+            }
+
+            _log.Info($"SummonControl: attempting to resummon {itemsToCast.Count} minions");
 
             if (_resummonDelayMs <= 0)
             {
+                // Clear current minions first to ensure the new summons replace them correctly for instant mode
+                SummonTracker.UnsummonAll(player);
+
                 // Instant resummon
                 int totalRestored = 0;
-                foreach (Item item in summonItems)
+                foreach (Item item in itemsToCast)
                 {
                     if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
                     {
@@ -302,15 +321,15 @@ namespace SummonControl
             }
             else
             {
-                // Delayed resummon - start a coroutine or use a timer
-                StartDelayedResummon(player, summonItems);
-                ShowMessage($"Resummoning {summonItems.Count} minions with {_resummonDelayMs}ms delay...", 120, 220, 120);
+                // Delayed resummon - will unsummon incrementally in OnPostUpdate
+                StartDelayedResummon(player, itemsToCast);
+                ShowMessage($"Resummoning {itemsToCast.Count} minions with {_resummonDelayMs}ms delay...", 120, 220, 120);
             }
         }
 
-        private static void StartDelayedResummon(Player player, List<Item> summonItems)
+        private static void StartDelayedResummon(Player player, List<Item> itemsToCast)
         {
-            _delayedResummonItems = new List<Item>(summonItems);
+            _delayedResummonItems = new List<Item>(itemsToCast);
             _delayedResummonIndex = 0;
             _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f)); // Convert ms to ticks (60 FPS)
         }
