@@ -1,3 +1,4 @@
 obj
 artifacts
 bin
+*.env
