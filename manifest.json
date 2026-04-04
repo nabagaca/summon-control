@@ -19,6 +19,12 @@
       "label": "Restore Minions",
       "description": "Restore the last stored minion lineup",
       "default": "OemCloseBrackets"
+    },
+    {
+      "id": "resummon-all",
+      "label": "Resummon All Minions",
+      "description": "Cast all summon items from inventory",
+      "default": "OemPipe"
     }
   ]
 }

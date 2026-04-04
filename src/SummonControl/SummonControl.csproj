@@ -5,7 +5,7 @@
     <RootNamespace>SummonControl</RootNamespace>
     <OutputType>Library</OutputType>
     <LangVersion>latest</LangVersion>
-    <OutputPath>..\..\build\plugins\</OutputPath>
+    <OutputPath>..\..\artifacts\bin\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
@@ -13,35 +13,28 @@
   <PropertyGroup>
     <ManifestPath>$(MSBuildProjectDirectory)\manifest.json</ManifestPath>
     <BuiltDllPath>$(MSBuildProjectDirectory)\$(OutputPath)$(AssemblyName).dll</BuiltDllPath>
-    <ZipStagingDir>$(BaseIntermediateOutputPath)zip\</ZipStagingDir>
   </PropertyGroup>
 
   <PropertyGroup>
     <EnableTerrariaModderDeploy Condition="'$(EnableTerrariaModderDeploy)' == ''">true</EnableTerrariaModderDeploy>
     <TerrariaInstallDir Condition="'$(TerrariaInstallDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Terraria</TerrariaInstallDir>
     <TerrariaModderDeployRoot Condition="'$(TerrariaModderDeployRoot)' == ''">$(TerrariaInstallDir)\TerrariaModder</TerrariaModderDeployRoot>
-    <CreateZipPackage Condition="'$(CreateZipPackage)' == ''">false</CreateZipPackage>
   </PropertyGroup>
 
   <PropertyGroup Condition="Exists('$(ManifestPath)')">
     <_ManifestText>$([System.IO.File]::ReadAllText('$(ManifestPath)'))</_ManifestText>
     <_ManifestModId>$([System.Text.RegularExpressions.Regex]::Match($(_ManifestText),
       '"id"\s*:\s*"([^\"]+)"').Groups[1].Value)</_ManifestModId>
-    <ModVersion>$([System.Text.RegularExpressions.Regex]::Match($(_ManifestText),
-      '"version"\s*:\s*"([^\"]+)"').Groups[1].Value)</ModVersion>
   </PropertyGroup>
 
   <PropertyGroup>
     <TerrariaModId Condition="'$(TerrariaModId)' == '' and '$(_ManifestModId)' != ''">$(_ManifestModId)</TerrariaModId>
     <TerrariaModId Condition="'$(TerrariaModId)' == ''">$(AssemblyName)</TerrariaModId>
-    <ModVersion Condition="'$(ModVersion)' == ''">unknown</ModVersion>
-
     <ModDeployDir>$(TerrariaModderDeployRoot)\mods\$(TerrariaModId)</ModDeployDir>
-    <ZipPackageOutputPath Condition="'$(ZipPackageOutputPath)' == ''">$(MSBuildProjectDirectory)\artifacts\$(AssemblyName)-$(ModVersion).zip</ZipPackageOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\terraria-modder\src\Core\TerrariaModder.Core.csproj">
+    <ProjectReference Include="..\..\..\terraria-modder\src\Core\TerrariaModder.Core.csproj">
       <Private>false</Private>
     </ProjectReference>
   </ItemGroup>
@@ -80,18 +73,4 @@
       SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="PackageMod"
-    AfterTargets="Build"
-    Condition="'$(CreateZipPackage)' == 'true' and Exists('$(BuiltDllPath)') and Exists('$(ManifestPath)')">
-    <Message Text="Packing mod and manifest into $(ZipPackageOutputPath)" Importance="High" />
-    <Message Text="Zip staging directory: $(ZipStagingDir)" Importance="High" />
-    <Message Text="Zip source DLL: $(BuiltDllPath)" Importance="High" />
-    <Message Text="Zip source manifest: $(ManifestPath)" Importance="High" />
-    <MakeDir Directories="$(MSBuildProjectDirectory)\artifacts" />
-    <RemoveDir Directories="$(ZipStagingDir)" Condition="Exists('$(ZipStagingDir)')" />
-    <MakeDir Directories="$(ZipStagingDir)" />
-    <Copy SourceFiles="$(BuiltDllPath)" DestinationFolder="$(ZipStagingDir)" />
-    <Copy SourceFiles="$(ManifestPath)" DestinationFolder="$(ZipStagingDir)" />
-    <ZipDirectory SourceDirectory="$(ZipStagingDir)" DestinationFile="$(ZipPackageOutputPath)" Overwrite="true" />
-  </Target>
 </Project>

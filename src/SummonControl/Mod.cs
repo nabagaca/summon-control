@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
@@ -24,6 +25,10 @@ namespace SummonControl
 
         private static bool _enabled = true;
         private static bool _showMessages = true;
+        private static int _resummonDelayMs = 0;
+        private static List<Item> _delayedResummonItems = null;
+        private static int _delayedResummonIndex = 0;
+        private static int _delayedResummonTicksRemaining = 0;
         private const bool ForcePreferOldestReplacement = false;
 
         public void Initialize(ModContext context)
@@ -35,6 +40,7 @@ namespace SummonControl
 
             context.RegisterKeybind("unsummon-all", "Unsummon All Minions", "Store and unsummon all active minions", "OemOpenBrackets", OnUnsummonAllPressed);
             context.RegisterKeybind("restore-minions", "Restore Minions", "Restore the last saved minion lineup", "OemCloseBrackets", OnRestorePressed);
+            context.RegisterKeybind("resummon-all", "Resummon All Minions", "Cast all summon items from inventory", "OemPipe", OnResummonAllPressed);
 
             if (context.IsServer)
             {
@@ -61,6 +67,9 @@ namespace SummonControl
         public void OnWorldUnload()
         {
             SummonTracker.Reset();
+            _delayedResummonItems = null;
+            _delayedResummonIndex = 0;
+            _delayedResummonTicksRemaining = 0;
         }
 
         public void OnConfigChanged()
@@ -75,6 +84,9 @@ namespace SummonControl
             _patchTimer?.Dispose();
             _harmony?.UnpatchAll("com.terrariamodder.summoncontrol");
             SummonTracker.Reset();
+            _delayedResummonItems = null;
+            _delayedResummonIndex = 0;
+            _delayedResummonTicksRemaining = 0;
             _patchTimer = null;
             _log?.Info("Summon Control unloaded");
         }
@@ -102,6 +114,7 @@ namespace SummonControl
         {
             _enabled = _config?.Enabled ?? true;
             _showMessages = _config?.ShowMessages ?? true;
+            _resummonDelayMs = _config?.ResummonDelayMs ?? 0;
 
             SummonPatches.Enabled = _enabled;
             SummonPatches.PreferOldestReplacement = ForcePreferOldestReplacement;
@@ -128,6 +141,38 @@ namespace SummonControl
 
             SummonTracker.AdvanceFrame();
             SummonTracker.ScanPlayer(player);
+
+            // Handle delayed resummoning
+            if (_delayedResummonItems != null && _delayedResummonItems.Count > 0)
+            {
+                _delayedResummonTicksRemaining--;
+                if (_delayedResummonTicksRemaining <= 0)
+                {
+                    // Time to cast the next summon
+                    Item item = _delayedResummonItems[_delayedResummonIndex];
+                    if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
+                    {
+                        _log.Info($"SummonControl: delayed resummon successful for item {item.type}");
+                    }
+                    else
+                    {
+                        _log.Warn($"SummonControl: delayed resummon failed for item {item.type}: {failureReason}");
+                    }
+
+                    _delayedResummonIndex++;
+                    if (_delayedResummonIndex >= _delayedResummonItems.Count)
+                    {
+                        // Finished resummoning
+                        _delayedResummonItems = null;
+                        ShowMessage($"Finished resummoning {_delayedResummonIndex} minions.", 120, 220, 120);
+                    }
+                    else
+                    {
+                        // Reset timer for next summon
+                        _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f));
+                    }
+                }
+            }
         }
 
         private static void OnUnsummonAllPressed()
@@ -197,6 +242,77 @@ namespace SummonControl
             }
 
             ShowMessage(message + ".", 255, 200, 120);
+        }
+
+        private static void OnResummonAllPressed()
+        {
+            if (!_enabled)
+            {
+                return;
+            }
+
+            Player player = GetLocalPlayer();
+            if (player == null)
+            {
+                return;
+            }
+
+            List<Item> summonItems = new List<Item>();
+            for (int i = 0; i < player.inventory.Length; i++)
+            {
+                Item item = player.inventory[i];
+                if (item != null && item.type > 0 && item.stack > 0 && item.summon)
+                {
+                    summonItems.Add(item);
+                }
+            }
+
+            if (summonItems.Count == 0)
+            {
+                ShowMessage("No summon items in inventory.", 180, 180, 180);
+                return;
+            }
+
+            _log.Info($"SummonControl: attempting to resummon {summonItems.Count} summon items");
+
+            if (_resummonDelayMs <= 0)
+            {
+                // Instant resummon
+                int totalRestored = 0;
+                foreach (Item item in summonItems)
+                {
+                    if (SummonPatches.TryReplaySummon(player, item, out string failureReason))
+                    {
+                        totalRestored++;
+                    }
+                    else
+                    {
+                        _log.Warn($"SummonControl: resummon failed for item {item.type}: {failureReason}");
+                    }
+                }
+
+                if (totalRestored > 0)
+                {
+                    ShowMessage($"Resummoned {totalRestored} minions.", 120, 220, 120);
+                }
+                else
+                {
+                    ShowMessage("Failed to resummon any minions.", 255, 120, 120);
+                }
+            }
+            else
+            {
+                // Delayed resummon - start a coroutine or use a timer
+                StartDelayedResummon(player, summonItems);
+                ShowMessage($"Resummoning {summonItems.Count} minions with {_resummonDelayMs}ms delay...", 120, 220, 120);
+            }
+        }
+
+        private static void StartDelayedResummon(Player player, List<Item> summonItems)
+        {
+            _delayedResummonItems = new List<Item>(summonItems);
+            _delayedResummonIndex = 0;
+            _delayedResummonTicksRemaining = (int)(_resummonDelayMs / (1000f / 60f)); // Convert ms to ticks (60 FPS)
         }
 
         private static RestoreResult RestoreSavedLoadout(Player player)
